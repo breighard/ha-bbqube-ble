@@ -46,9 +46,9 @@ put an [ESPHome Bluetooth proxy](https://esphome.io/projects/?type=bluetooth) ne
 | Meat 2 | °F | Probe P3 |
 | Set point | °F | Target pit temperature |
 | Fan | % | Fan output |
-| Cook time | min | Minutes since the cook started |
+| Cook time | min | Minutes since the cook started (hours × 60 + minutes) |
 | Mode | | `idle`, `manual` (manual fan) or `auto` (holding the set point) |
-| Probe 4, Mode code, Raw channel 8 / 10 / 11 | | Diagnostic, disabled by default |
+| Probe 4, Mode code, Cook time hours, Raw channel 10 / 11 | | Diagnostic, disabled by default |
 
 Temperatures are reported in °F by the controller; Home Assistant converts them to your unit system.
 An empty probe jack shows as *unknown*. If no data arrives for 30 seconds, all entities become *unavailable* until the grill is back in range.
@@ -83,8 +83,8 @@ For anyone working with this device:
 | `0x05` | Fan, % |
 | `0x06` | Mode: 0 idle, 1 manual fan, 3 auto |
 | `0x07` | Set point, °F |
-| `0x08` | Unknown (0 so far) |
-| `0x09` | Minutes since cook start |
+| `0x08` | Whole hours since cook start |
+| `0x09` | Minutes within the hour since cook start (0–59) |
 | `0x10`, `0x11` | Unknown (0 so far) |
 
   `666` means no probe is plugged in.

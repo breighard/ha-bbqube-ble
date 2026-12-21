@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import BBQubeConfigEntry
 from .const import (
     CH_ELAPSED, CH_FAN, CH_GRILL, CH_MEAT1, CH_MEAT2, CH_PROBE4, CH_SETPOINT,
-    CH_STATUS, CH_UNK8, CH_UNK10, CH_UNK11, DOMAIN, NO_PROBE,
+    CH_STATUS, CH_HOURS, CH_UNK10, CH_UNK11, DOMAIN, NO_PROBE,
 )
 from .coordinator import BBQubeConnection
 
@@ -70,7 +70,7 @@ SENSORS: tuple[BBQubeSensorDescription, ...] = (
         key="status", name="Mode code", channel=CH_STATUS,
         entity_category=EntityCategory.DIAGNOSTIC, entity_registry_enabled_default=False,
     ),
-    _raw("raw8", "Raw channel 8", CH_UNK8),
+    _raw("raw8", "Cook time hours", CH_HOURS),   # key kept so the unique id stays the same
     _raw("raw10", "Raw channel 10", CH_UNK10),
     _raw("raw11", "Raw channel 11", CH_UNK11),
 )
@@ -110,4 +110,7 @@ class BBQubeSensor(SensorEntity):
             return None if v is None else MODES.get(v, "unknown_code")
         if v is None or (self.entity_description.is_probe and v == NO_PROBE):
             return None
+        if self.entity_description.key == "elapsed":
+            # The device sends hours (0x08) and minutes within the hour (0x09) separately.
+            return self._conn.values.get(CH_HOURS, 0) * 60 + v
         return v

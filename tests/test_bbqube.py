@@ -42,6 +42,13 @@ async def test_sensors(hass):
     assert s("set_point").state == "225"
     assert s("cook_time").state == "6"
     assert s("mode").state == "manual"
+
+    # Past the first hour the minutes channel wraps to 0 and the hours channel counts up.
+    for ch, v in {8: 2, 9: 5}.items():
+        conn._make_handler(ch)(None, bytearray(v.to_bytes(4, "little")))
+    conn._notify_listeners()
+    await hass.async_block_till_done()
+    assert s("cook_time").state == "125"
     print({st.entity_id: st.state for st in hass.states.async_all()})
 
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -26,8 +26,8 @@ CH_PROBE4 = 0x04     # 4th jack, °F
 CH_FAN = 0x05        # fan %
 CH_STATUS = 0x06     # 0 idle, 1 manual fan, 3 auto (holding set point)
 CH_SETPOINT = 0x07   # °F
-CH_UNK8 = 0x08
-CH_ELAPSED = 0x09    # minutes since cook start
+CH_HOURS = 0x08      # whole hours since cook start
+CH_ELAPSED = 0x09    # minutes within the hour (0-59) since cook start
 CH_UNK10 = 0x10
 CH_UNK11 = 0x11
 
