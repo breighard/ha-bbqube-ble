@@ -76,6 +76,7 @@ def _client(is_bbqube: bool):
     c = MagicMock()
     c.is_connected = True
     c.disconnect = AsyncMock()
+    c.clear_cache = AsyncMock()
     c.start_notify = AsyncMock()
     c.services.get_characteristic.return_value = object() if is_bbqube else None
     return c
@@ -91,9 +92,9 @@ async def test_fallback_prefers_named_and_skips_rejected(hass):
     with patch.object(coord.bluetooth, "async_ble_device_from_address", return_value=None), \
          patch.object(coord.bluetooth, "async_discovered_service_info", return_value=seen):
         assert conn._find_device().address == "22:22:22:22:22:22"
-        conn._rejected.add("22:22:22:22:22:22")
+        conn._reject("22:22:22:22:22:22")
         assert conn._find_device().address == "11:11:11:11:11:11"
-        conn._rejected.add("11:11:11:11:11:11")
+        conn._reject("11:11:11:11:11:11")
         assert conn._find_device() is None
     assert conn.address == SAVED   # finding a candidate alone never changes the address
 
@@ -132,3 +133,74 @@ async def test_new_address_kept_only_after_channels_check(hass):
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+# ---- a foreign Nordic UART device must not take over the entry ---------------
+async def _discover(hass, info):
+    from homeassistant.config_entries import SOURCE_BLUETOOTH
+    with patch("homeassistant.loader.Integration.dependencies", new=[]):
+        return await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=info
+        )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [(None, SAVED), ("BBQube-1234", "11:11:11:11:11:11")],
+)
+async def test_discovery_updates_address_only_for_named_bbqube(hass, name, expected):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="bbqube", data={"address": SAVED})
+    entry.add_to_hass(hass)
+    result = await _discover(hass, _info("11:11:11:11:11:11", name=name))
+    assert result["type"] == "abort"
+    assert result["reason"] == "already_configured"
+    assert entry.data["address"] == expected
+
+
+async def test_stored_address_of_foreign_device_falls_back(hass):
+    """An entry that already holds a foreign address recovers, and waits the normal delay."""
+    foreign, real = _client(False), _client(True)
+    infos = {SAVED: _info(SAVED), "44:44:44:44:44:44": _info("44:44:44:44:44:44")}
+    conn = coord.BBQubeConnection(hass, SAVED)
+    sleeps = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(secs):
+        sleeps.append(secs)
+        await real_sleep(0)
+
+    async def fake_connect(_cls, device, _name, **_kw):
+        return foreign if device.address == SAVED else real
+
+    with patch.object(coord.bluetooth, "async_ble_device_from_address",
+                      side_effect=lambda _h, a, **k: infos[a].device if a in infos else None), \
+         patch.object(coord.bluetooth, "async_discovered_service_info",
+                      side_effect=lambda *a, **k: list(infos.values())), \
+         patch.object(coord, "establish_connection", side_effect=fake_connect), \
+         patch.object(coord, "asyncio", MagicMock(wraps=asyncio, sleep=fake_sleep,
+                                                  CancelledError=asyncio.CancelledError)):
+        task = hass.async_create_background_task(conn._run(), "test")
+        for _ in range(50):
+            if real.start_notify.await_count:
+                break
+            await real_sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert conn.address == "44:44:44:44:44:44"
+    foreign.disconnect.assert_awaited_once()
+    foreign.start_notify.assert_not_awaited()
+    assert sleeps == [coord.RECONNECT_DELAY]
+
+
+async def test_rejected_address_is_retried_later(hass):
+    """One bad service discovery must not lock out the real BBQube until a restart."""
+    conn = coord.BBQubeConnection(hass, SAVED)
+    with patch.object(coord.bluetooth, "async_ble_device_from_address",
+                      return_value=_info(SAVED).device), \
+         patch.object(coord.bluetooth, "async_discovered_service_info", return_value=[_info(SAVED)]), \
+         patch.object(coord.time, "monotonic", return_value=1000.0) as now:
+        conn._reject(SAVED)
+        assert conn._find_device() is None
+        now.return_value += coord.REJECT_FOR + 1
+        assert conn._find_device().address == SAVED

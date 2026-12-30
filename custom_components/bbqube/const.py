@@ -5,11 +5,16 @@ NAME_PREFIX = "BBQube"
 NUS_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"   # in the main advertisement
 
 
+def has_bbqube_name(info) -> bool:
+    """True only for a device that calls itself BBQube; the UART UUID alone proves nothing."""
+    return (info.name or "").startswith(NAME_PREFIX)
+
+
 def looks_like_bbqube(info) -> bool:
     """Name if HA got the scan response, else the advertised Nordic UART UUID with no other name."""
-    name = info.name or ""
-    if name.startswith(NAME_PREFIX):
+    if has_bbqube_name(info):
         return True
+    name = info.name or ""
     unnamed = name in ("", info.address) or name.replace("-", ":").upper() == info.address.upper()
     return unnamed and NUS_UUID in [u.lower() for u in info.service_uuids]
 
@@ -34,4 +39,5 @@ CH_UNK11 = 0x11
 NO_PROBE = 666       # reported when a probe jack is empty
 
 RECONNECT_DELAY = 15     # seconds between connection attempts
+REJECT_FOR = 300         # seconds to skip a device that turned out not to have the BBQube channels
 STALE_AFTER = 30         # seconds without data before entities go unavailable

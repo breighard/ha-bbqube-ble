@@ -13,7 +13,7 @@ from homeassistant.components.bluetooth import (
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS
 
-from .const import DOMAIN, looks_like_bbqube
+from .const import DOMAIN, has_bbqube_name, looks_like_bbqube
 
 # The BBQube uses a random BLE address that can change, so one fixed unique id
 # (one BBQube per Home Assistant) instead of the MAC.
@@ -32,7 +32,12 @@ class BBQubeConfigFlow(ConfigFlow, domain=DOMAIN):
         if not looks_like_bbqube(discovery_info):
             return self.async_abort(reason="not_supported")
         await self.async_set_unique_id(UNIQUE_ID)
-        self._abort_if_unique_id_configured(updates={CONF_ADDRESS: discovery_info.address})
+        # An unnamed device only matched on the Nordic UART UUID, which others use too, so it
+        # must not replace the stored address. The connection loop checks those itself.
+        updates = (
+            {CONF_ADDRESS: discovery_info.address} if has_bbqube_name(discovery_info) else None
+        )
+        self._abort_if_unique_id_configured(updates=updates)
         self._discovery = discovery_info
         self.context["title_placeholders"] = {"name": f"BBQube ({discovery_info.address})"}
         return await self.async_step_confirm()

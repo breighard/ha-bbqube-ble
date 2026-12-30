@@ -14,7 +14,10 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 from homeassistant.components import bluetooth
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 
-from .const import CH_GRILL, CHANNELS, NAME_PREFIX, RECONNECT_DELAY, STALE_AFTER, char_uuid, looks_like_bbqube
+from .const import (
+    CH_GRILL, CHANNELS, NAME_PREFIX, RECONNECT_DELAY, REJECT_FOR, STALE_AFTER,
+    char_uuid, has_bbqube_name, looks_like_bbqube,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,7 +34,7 @@ class BBQubeConnection:
         self._task: asyncio.Task | None = None
         self._pending: asyncio.TimerHandle | None = None
         self._stale_unsub: CALLBACK_TYPE | None = None
-        self._rejected: set[str] = set()   # addresses that matched but aren't a BBQube
+        self._rejected: dict[str, float] = {}   # address -> when it may be tried again
 
     # ---- listeners -------------------------------------------------------
     @callback
@@ -84,22 +87,31 @@ class BBQubeConnection:
                 pass
 
     # ---- connection ------------------------------------------------------
+    def _reject(self, address: str) -> None:
+        """Skip an address for a while. Not forever: one bad service discovery could hit the BBQube."""
+        self._rejected[address] = time.monotonic() + REJECT_FOR
+
+    def _is_rejected(self, address: str) -> bool:
+        return time.monotonic() < self._rejected.get(address, 0.0)
+
     def _find_device(self) -> BLEDevice | None:
         """Prefer the known address, else a connectable advertiser that looks like a BBQube.
 
         Other devices also advertise the Nordic UART UUID, so a new address is only kept once
         a connection shows it has the BBQube's channels (see _run). Devices that turned out not
-        to be a BBQube are skipped, and ones named "BBQube..." are tried first.
+        to be a BBQube, the known address included, are skipped for a while, and ones named
+        "BBQube..." are tried first.
         """
-        dev = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
-        if dev:
-            return dev
+        if not self._is_rejected(self.address):
+            dev = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+            if dev:
+                return dev
         candidates = [
             info
             for info in bluetooth.async_discovered_service_info(self.hass, connectable=True)
-            if info.address not in self._rejected and looks_like_bbqube(info)
+            if not self._is_rejected(info.address) and looks_like_bbqube(info)
         ]
-        candidates.sort(key=lambda i: not (i.name or "").startswith(NAME_PREFIX))
+        candidates.sort(key=lambda i: not has_bbqube_name(i))
         return candidates[0].device if candidates else None
 
     async def _run(self) -> None:
@@ -120,12 +132,12 @@ class BBQubeConnection:
                     max_attempts=3,
                 )
                 if client.services.get_characteristic(char_uuid(CH_GRILL)) is None:
-                    # Not a BBQube (only matched on the Nordic UART UUID): never try it again.
+                    # Not a BBQube (only matched on the Nordic UART UUID), or a stale service cache.
                     _LOGGER.debug("%s has no BBQube channels, skipping it", device.address)
-                    if device.address != self.address:
-                        self._rejected.add(device.address)
+                    self._reject(device.address)
+                    await client.clear_cache()
                     await client.disconnect()
-                    await asyncio.sleep(1)
+                    await asyncio.sleep(RECONNECT_DELAY)
                     continue
                 if device.address != self.address:
                     _LOGGER.info("BBQube now at %s (was %s)", device.address, self.address)
