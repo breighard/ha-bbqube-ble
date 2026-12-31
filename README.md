@@ -19,12 +19,9 @@ It reads the grill and meat probe temperatures, the set point, the fan speed, th
 
 ## Installation
 
-### Home Assistant Marketplace (custom repository)
-1. In Home Assistant go to **Settings → Marketplace**, open the menu (⋮) and choose **Custom repositories**.
-2. Add `https://github.com/breighard/ha-bbqube-ble` with type **Integration**.
-3. Find **BBQube Bluetooth** in the Marketplace, download it, and restart Home Assistant.
-
-Once the integration is in the Marketplace's default catalog you can skip steps 1 and 2 and search for **BBQube Bluetooth** directly.
+### Home Assistant Marketplace
+1. In Home Assistant go to **Settings → Marketplace** and search for **BBQube Bluetooth**.
+2. Download it and restart Home Assistant.
 
 ### Manual
 Copy `custom_components/bbqube/` from the [latest release](https://github.com/breighard/ha-bbqube-ble/releases/latest)
